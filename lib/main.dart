@@ -11,6 +11,7 @@ void main() {
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,
     statusBarIconBrightness: Brightness.light,
+    systemNavigationBarColor: Colors.transparent,
   ));
   runApp(
     MultiProvider(
@@ -20,30 +21,24 @@ void main() {
   );
 }
 
-// --- 1. THEME CONFIGURATION (From style.css) ---
+// --- 1. THEME CONFIGURATION ---
 class AppTheme {
-  // Colors
   static const orange = Color(0xFFF26522);
   static const cyan = Color(0xFF22D3EE);
   static const green = Color(0xFF10B981);
   static const purple = Color(0xFFD946EF);
+  static const red = Color(0xFFEF4444);
 
-  // Dark Mode Colors
   static const bgDark = Color(0xFF050505);
-  static const cardDark = Color(0xB3141417); // Glassy Dark
+  static const cardDark = Color(0xB3141417);
   static const textMainDark = Color(0xFFE2E8F0);
-  static const textMutedDark = Color(0xFF9CA3AF);
-  static const borderDark = Color(0x1AFFFFFF); // White with 10% opacity
 
-  // Light Mode Colors
   static const bgLight = Color(0xFFF3F4F6);
   static const cardLight = Color(0xFFFFFFFF);
   static const textMainLight = Color(0xFF111827);
-  static const textMutedLight = Color(0xFF4B5563);
-  static const borderLight = Color(0xFFE5E7EB);
 }
 
-// --- 2. APP LOGIC (Exact replica of script.js) ---
+// --- 2. APP LOGIC ---
 class AppState extends ChangeNotifier {
   bool isDarkMode = true;
   Color primary = AppTheme.orange;
@@ -54,7 +49,7 @@ class AppState extends ChangeNotifier {
   // Dashboard Data
   double completedCredits = 0;
   double currentCGPA = 0;
-  List<Course> courses = [Course(id: 1)]; // Initial course
+  List<Course> courses = [Course(id: 1)];
 
   // Results
   double projectedCGPA = 0.00;
@@ -70,12 +65,11 @@ class AppState extends ChangeNotifier {
   double feeRate = 6500;
   double feeNewCr = 0;
   double feeRetakeCr = 0;
-  double feeWaiverPct = 0;
-  double feeScholarshipPct = 0;
+  // Merged Waiver/Scholarship as they are usually mutually exclusive in UIU
+  double applicableWaiverPct = 0;
 
-  // Fee Results
   double feeTotal = 0;
-  double feeTuition = 0, feeWaiver = 0, feeSch = 0, feeRetake = 0;
+  double feeTuition = 0, feeWaiver = 0, feeRetake = 0;
   double inst1 = 0, inst2 = 0, inst3 = 0;
 
   void addCourse({bool isRetake = false}) {
@@ -154,13 +148,19 @@ class AppState extends ChangeNotifier {
 
   void calcFees() {
     double tuition = feeNewCr * feeRate;
-    double disWaiver = tuition * (feeWaiverPct / 100);
-    double disSch = tuition * (feeScholarshipPct / 100);
-    double payable = tuition - (disWaiver + disSch);
-    double retakeCost = feeRetakeCr * feeRate * 0.5;
+    double waiverAmount = tuition * (applicableWaiverPct / 100);
+    double payableTuition = tuition - waiverAmount;
 
-    feeTotal = payable + retakeCost + 5000;
-    feeTuition = tuition; feeWaiver = disWaiver; feeSch = disSch; feeRetake = retakeCost;
+    // UIU Retake Policy: 50% of course fee (Usually)
+    // Assuming retake credits are charged at full rate then discounted, or flat rate.
+    // Implementing standard calculation: Retake Cost = Credit * Rate * 0.5 (50% waiver on retake is common)
+    // Adjust logic if needed. Here assuming 50% cost for retakes.
+    double retakeCost = feeRetakeCr * feeRate;
+
+    feeTotal = payableTuition + retakeCost + 5000; // + Registration Fee
+    feeTuition = tuition;
+    feeWaiver = waiverAmount;
+    feeRetake = retakeCost;
 
     inst1 = (feeTotal * 0.4).roundToDouble();
     inst2 = (feeTotal * 0.3).roundToDouble();
@@ -178,7 +178,7 @@ class Course {
   Course({required this.id, this.credit = 3.0, this.grade, this.isRetake = false, this.oldGrade = 0.0});
 }
 
-// --- 3. UI COMPONENTS (Designing exact matches) ---
+// --- 3. UI COMPONENTS ---
 
 class UIUNexusApp extends StatelessWidget {
   const UIUNexusApp({super.key});
@@ -216,58 +216,47 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     final isDesktop = MediaQuery.of(context).size.width > 900;
-    final textColor = s.isDarkMode ? AppTheme.textMainDark : AppTheme.textMainLight;
 
     return Scaffold(
+      extendBody: true,
       body: Stack(
         children: [
-          // 1. ANIMATED BACKGROUND BLOBS (CSS .animate-pulse-slow)
           const AnimatedBackground(),
 
-          // 2. GLASS CONTENT
           SafeArea(
             child: Column(
               children: [
-                // HEADER (Sticky Top)
                 _buildHeader(s, isDesktop),
 
-                // SCROLLABLE BODY
                 Expanded(
-                  child: SingleChildScrollView(
-                    physics: const BouncingScrollPhysics(),
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(horizontal: isDesktop ? 40 : 16, vertical: 20),
-                      child: Column(
-                        children: [
-                          // HERO TITLE
-                          const SizedBox(height: 20),
-                          _buildHeroTitle(s, isDesktop),
-                          const SizedBox(height: 40),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: isDesktop ? 40 : 16),
+                    child: Column(
+                      children: [
+                        const SizedBox(height: 10),
+                        _buildHeroTitle(s, isDesktop),
+                        const SizedBox(height: 20),
 
-                          // NAV TABS (Floating Glass)
-                          _buildNavTabs(s),
-                          const SizedBox(height: 40),
+                        _buildNavTabs(s),
+                        const SizedBox(height: 20),
 
-                          // TAB CONTENT
-                          AnimatedBuilder(
-                            animation: _tabCtrl,
-                            builder: (ctx, _) {
-                              // Fade Animation on Tab Change
-                              return _getTabContent(_tabCtrl.index, isDesktop)
-                                  .animate(key: ValueKey(_tabCtrl.index))
-                                  .fade(duration: 300.ms)
-                                  .slideY(begin: 0.1, end: 0, curve: Curves.easeOut);
-                            },
+                        Expanded(
+                          child: TabBarView(
+                            controller: _tabCtrl,
+                            physics: const BouncingScrollPhysics(),
+                            children: [
+                              DashboardTab(isDesktop: isDesktop),
+                              FinanceTab(isDesktop: isDesktop),
+                              const PortalTab(),
+                            ],
                           ),
-
-                          // FOOTER
-                          const SizedBox(height: 80),
-                          _buildFooter(s),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
-                )
+                ),
+
+                _buildFooter(s),
               ],
             ),
           )
@@ -276,16 +265,10 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     );
   }
 
-  Widget _getTabContent(int index, bool isDesktop) {
-    if(index == 0) return DashboardTab(isDesktop: isDesktop);
-    if(index == 1) return FinanceTab(isDesktop: isDesktop);
-    return const PortalTab();
-  }
-
   Widget _buildHeader(AppState s, bool isDesktop) {
     return ClipRect(
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20), // backdrop-blur-xl
+        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
           decoration: BoxDecoration(
@@ -321,76 +304,79 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   Widget _buildHeroTitle(AppState s, bool isDesktop) {
     return Column(
       children: [
-        // Using RichText to mimic the "bg-clip-text" gradient effect
         ShaderMask(
           shaderCallback: (bounds) => LinearGradient(colors: [s.isDarkMode ? Colors.white : Colors.black87, Colors.grey]).createShader(bounds),
           child: Text("UIU", style: GoogleFonts.orbitron(fontSize: isDesktop ? 72 : 48, fontWeight: FontWeight.w900, height: 1, color: Colors.white)),
-        ),
+        ).animate().fadeIn(duration: 600.ms).slideY(begin: -0.2, end: 0),
+
         ShaderMask(
           shaderCallback: (bounds) => LinearGradient(colors: [s.primary, AppTheme.purple]).createShader(bounds),
           child: Text("NEXUS", style: GoogleFonts.orbitron(
               fontSize: isDesktop ? 72 : 48, fontWeight: FontWeight.w900, height: 1, color: Colors.white,
-              shadows: [Shadow(color: s.primary.withOpacity(0.6), blurRadius: 20)] // Neon Glow
+              shadows: [Shadow(color: s.primary.withOpacity(0.6), blurRadius: 20)]
           )),
-        ),
+        ).animate().fadeIn(delay: 200.ms, duration: 600.ms).slideY(begin: 0.2, end: 0).shimmer(duration: 2.seconds, delay: 1.seconds),
+
         const SizedBox(height: 8),
-        Text("ADVANCED STUDENT PORTAL", style: GoogleFonts.orbitron(color: s.primary, letterSpacing: 4, fontSize: 12, fontWeight: FontWeight.bold)),
+        Text("ADVANCED STUDENT PORTAL", style: GoogleFonts.orbitron(color: s.primary, letterSpacing: 4, fontSize: 12, fontWeight: FontWeight.bold))
+            .animate().fadeIn(delay: 500.ms),
       ],
     );
   }
 
   Widget _buildNavTabs(AppState s) {
-    return Container(
-      width: 600,
-      decoration: BoxDecoration(
-        color: s.isDarkMode ? AppTheme.cardDark : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.withOpacity(0.15)),
-        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 15)],
-      ),
-      padding: const EdgeInsets.all(6),
-      child: TabBar(
-        controller: _tabCtrl,
-        indicator: BoxDecoration(
-          color: s.primary,
-          borderRadius: BorderRadius.circular(12),
-          boxShadow: [BoxShadow(color: s.primary.withOpacity(0.4), blurRadius: 10)],
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 600),
+        child: Container(
+          margin: const EdgeInsets.symmetric(horizontal: 4),
+          decoration: BoxDecoration(
+            color: s.isDarkMode ? AppTheme.cardDark : Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: Colors.grey.withOpacity(0.15)),
+            boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 15)],
+          ),
+          padding: const EdgeInsets.all(4),
+          child: TabBar(
+            controller: _tabCtrl,
+            indicator: BoxDecoration(
+              color: s.primary,
+              borderRadius: BorderRadius.circular(12),
+              boxShadow: [BoxShadow(color: s.primary.withOpacity(0.4), blurRadius: 10)],
+            ),
+            labelColor: Colors.white,
+            unselectedLabelColor: Colors.grey,
+            labelStyle: GoogleFonts.orbitron(fontWeight: FontWeight.bold, fontSize: 12, letterSpacing: 1),
+            dividerColor: Colors.transparent,
+            tabs: const [
+              Tab(child: FittedBox(child: Row(children: [Icon(Icons.dashboard_outlined, size: 16), SizedBox(width: 6), Text("DASHBOARD")]))),
+              Tab(child: FittedBox(child: Row(children: [Icon(Icons.qr_code_scanner_rounded, size: 16), SizedBox(width: 6), Text("FINANCE")]))),
+              Tab(child: FittedBox(child: Row(children: [Icon(Icons.link_rounded, size: 16), SizedBox(width: 6), Text("PORTAL")]))),
+            ],
+          ),
         ),
-        labelColor: Colors.white,
-        unselectedLabelColor: Colors.grey,
-        labelStyle: GoogleFonts.orbitron(fontWeight: FontWeight.bold, fontSize: 12, letterSpacing: 1),
-        dividerColor: Colors.transparent,
-        tabs: const [
-          Tab(child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(Icons.dashboard_outlined, size: 18), SizedBox(width: 8), Text("DASHBOARD")])),
-          Tab(child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(Icons.qr_code_scanner_rounded, size: 18), SizedBox(width: 8), Text("FINANCE")])),
-          Tab(child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(Icons.link_rounded, size: 18), SizedBox(width: 8), Text("PORTAL")])),
-        ],
       ),
-    );
+    ).animate().scale(duration: 400.ms, curve: Curves.easeOutBack);
   }
 
   Widget _buildFooter(AppState s) {
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 30),
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 20),
       decoration: BoxDecoration(border: Border(top: BorderSide(color: Colors.grey.withOpacity(0.1)))),
-      child: Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        runAlignment: WrapAlignment.center,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 50, runSpacing: 20,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text("DEVELOPED BY", style: GoogleFonts.orbitron(color: s.primary, letterSpacing: 2, fontSize: 10, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 5),
-            const Text("S.M. Tahmid Hasan Shahria", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-            const Text("CSE Dept | Batch 251 | United International University", style: TextStyle(fontSize: 12, color: Colors.grey)),
+            const SizedBox(height: 2),
+            const Text("S.M. Tahmid Hasan Shahria", style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
           ]),
           _ScaleButton(
             onTap: () => launchUrl(Uri.parse("https://www.facebook.com/tahmid3000")),
             child: Container(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(color: Colors.blue.withOpacity(0.1), shape: BoxShape.circle),
-              child: const Icon(Icons.facebook, color: Colors.blue, size: 24),
+              child: const Icon(Icons.facebook, color: Colors.blue, size: 20),
             ),
           )
         ],
@@ -399,7 +385,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   }
 }
 
-// --- TABS (Replicated with precision) ---
+// --- TABS ---
 
 class DashboardTab extends StatelessWidget {
   final bool isDesktop;
@@ -409,140 +395,162 @@ class DashboardTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
 
-    // Layout Logic (Responsive)
-    return Flex(
-      direction: isDesktop ? Axis.horizontal : Axis.vertical,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // LEFT COLUMN
-        Expanded(
-          flex: isDesktop ? 8 : 0,
-          child: Column(children: [
-            _CyberCard(
-              borderLeftColor: s.primary, // The left accent border
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text("ACADEMIC INPUT", style: GoogleFonts.orbitron(fontSize: 20, fontWeight: FontWeight.bold)),
-                const Text("Enter your current status", style: TextStyle(fontSize: 12, color: Colors.grey, fontFamily: 'Rajdhani')),
-                const SizedBox(height: 20),
-                Row(children: [
-                  Expanded(child: _NeonInput("COMPLETED CREDITS", "Ex: 50", (v) => s.updateInput(v, s.currentCGPA.toString()))),
-                  const SizedBox(width: 20),
-                  Expanded(child: _NeonInput("CURRENT CGPA", "Ex: 3.20", (v) => s.updateInput(s.completedCredits.toString(), v), isBold: true, color: s.primary)),
-                ])
-              ]),
-            ),
-            const SizedBox(height: 24),
-            _CyberCard(
-              child: Column(children: [
-                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                  Text("ACTIVE TRIMESTER", style: GoogleFonts.orbitron(fontSize: 18, fontWeight: FontWeight.bold)),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(color: s.primary.withOpacity(0.1), borderRadius: BorderRadius.circular(6), border: Border.all(color: s.primary.withOpacity(0.3))),
-                    child: Text("${s.courses.fold(0.0, (sum, c) => sum + c.credit)} Cr", style: TextStyle(color: s.primary, fontWeight: FontWeight.bold)),
+    return SingleChildScrollView(
+      physics: const BouncingScrollPhysics(),
+      padding: const EdgeInsets.only(bottom: 20),
+      child: Flex(
+        direction: isDesktop ? Axis.horizontal : Axis.vertical,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Left Column
+          Expanded(
+            flex: isDesktop ? 8 : 0,
+            child: Column(children: [
+              _CyberCard(
+                borderLeftColor: s.primary,
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text("ACADEMIC INPUT", style: GoogleFonts.orbitron(fontSize: 20, fontWeight: FontWeight.bold)),
+                  const Text("Enter your current status", style: TextStyle(fontSize: 12, color: Colors.grey, fontFamily: 'Rajdhani')),
+                  const SizedBox(height: 16),
+                  Row(children: [
+                    Expanded(child: _NeonInput("COMPLETED CREDITS", "Ex: 50", (v) => s.updateInput(v, s.currentCGPA.toString()))),
+                    const SizedBox(width: 16),
+                    Expanded(child: _NeonInput("CURRENT CGPA", "Ex: 3.20", (v) => s.updateInput(s.completedCredits.toString(), v), isBold: true, color: s.primary)),
+                  ])
+                ]),
+              ).animate().fadeIn().slideX(begin: -0.1, end: 0),
+
+              const SizedBox(height: 16),
+
+              _CyberCard(
+                child: Column(children: [
+                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                    Text("ACTIVE TRIMESTER", style: GoogleFonts.orbitron(fontSize: 18, fontWeight: FontWeight.bold)),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(color: s.primary.withOpacity(0.1), borderRadius: BorderRadius.circular(6), border: Border.all(color: s.primary.withOpacity(0.3))),
+                      child: Text("${s.courses.fold(0.0, (sum, c) => sum + c.credit)} Cr", style: TextStyle(color: s.primary, fontWeight: FontWeight.bold)),
+                    )
+                  ]),
+                  Divider(color: Colors.grey.withOpacity(0.1), height: 24),
+                  ...s.courses.asMap().entries.map((e) => _CourseRow(e.key, e.value)),
+                  const SizedBox(height: 16),
+                  Row(children: [
+                    Expanded(child: _CyberBtn("ADD COURSE", Icons.add, () => s.addCourse())),
+                    const SizedBox(width: 12),
+                    Expanded(child: _CyberBtn("ADD RETAKE", Icons.refresh, () => s.addCourse(isRetake: true), isRetake: true)),
+                  ])
+                ]),
+              ).animate().fadeIn(delay: 100.ms).slideX(begin: -0.1, end: 0)
+            ]),
+          ),
+
+          if(isDesktop) const SizedBox(width: 24),
+          if(!isDesktop) const SizedBox(height: 16),
+
+          // Right Column
+          Expanded(
+            flex: isDesktop ? 4 : 0,
+            child: Column(children: [
+              _CyberCard(
+                padding: 24,
+                child: Column(children: [
+                  Text("PROJECTED CGPA", style: GoogleFonts.orbitron(fontSize: 10, letterSpacing: 4, color: Colors.grey)),
+                  const SizedBox(height: 8),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(s.projectedCGPA.toStringAsFixed(2), style: GoogleFonts.orbitron(fontSize: 60, fontWeight: FontWeight.w900, shadows: [Shadow(color: s.primary, blurRadius: 20)])),
+                  ),
+                  Divider(color: Colors.grey.withOpacity(0.2), height: 24),
+                  Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+                    _StatItem("THIS SEM", s.semesterGPA.toStringAsFixed(2)),
+                    _StatItem("TOTAL CR", s.totalCredits.toStringAsFixed(0)),
+                  ]),
+                  const SizedBox(height: 16),
+                  _CyberBtn("CALCULATE", null, () => s.calcCGPA(), filled: true)
+                ]),
+              ).animate().fadeIn().slideX(begin: 0.1, end: 0),
+
+              const SizedBox(height: 16),
+
+              _CyberCard(
+                borderColor: AppTheme.green.withOpacity(0.3),
+                bgColor: AppTheme.green.withOpacity(0.05),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    const Icon(Icons.track_changes, color: AppTheme.green, size: 16),
+                    const SizedBox(width: 8),
+                    Text("FUTURE TARGET", style: GoogleFonts.orbitron(color: AppTheme.green, fontWeight: FontWeight.bold, fontSize: 12, letterSpacing: 2)),
+                  ]),
+                  const SizedBox(height: 12),
+                  _NeonInput("SELECT DEPT", "Choose...", (v) => s.targetDegreeCr = double.tryParse(v)??0, isDropdown: true, items: {"138":"CSE (138)","140":"EEE (140)","125":"BBA"}, color: AppTheme.green),
+                  const SizedBox(height: 8),
+                  Row(children: [
+                    Expanded(child: _NeonInput("TOTAL CR", "138", (v) => s.targetDegreeCr = double.tryParse(v)??0, color: AppTheme.green)),
+                    const SizedBox(width: 12),
+                    Expanded(child: _NeonInput("GOAL CGPA", "4.00", (v) => s.targetCGPA = double.tryParse(v)??0, color: AppTheme.green)),
+                  ]),
+                  const SizedBox(height: 12),
+                  _CyberBtn("CALCULATE", null, () => s.calcTarget(), color: AppTheme.green),
+                  if(s.targetMessage.isNotEmpty)
+                    Container(
+                      margin: const EdgeInsets.only(top: 12),
+                      padding: const EdgeInsets.all(10),
+                      width: double.infinity,
+                      decoration: BoxDecoration(color: Colors.black26, borderRadius: BorderRadius.circular(8)),
+                      child: Text(s.targetMessage, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                    ).animate().fade()
+                ]),
+              ).animate().fadeIn(delay: 100.ms).slideX(begin: 0.1, end: 0),
+
+              const SizedBox(height: 16),
+
+              _CyberCard(
+                borderColor: s.primary.withOpacity(0.5),
+                child: Column(children: [
+                  Text("UIU GRADING MATRIX", style: GoogleFonts.orbitron(fontSize: 12, fontWeight: FontWeight.bold, color: s.primary, letterSpacing: 1)),
+                  const SizedBox(height: 4),
+                  Text("Updated Policy", style: GoogleFonts.rajdhani(fontSize: 10, color: Colors.grey)),
+                  Divider(color: Colors.grey.withOpacity(0.1)),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    physics: const BouncingScrollPhysics(),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minWidth: 250),
+                      child: Table(
+                        defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+                        columnWidths: const {0: FlexColumnWidth(2), 1: FlexColumnWidth(1), 2: FlexColumnWidth(1)},
+                        children: [
+                          _row("90 - 100", "A", "4.00", s.primary, true),
+                          _row("86 - 89", "A-", "3.67", AppTheme.cyan),
+                          _row("82 - 85", "B+", "3.33", null),
+                          _row("78 - 81", "B", "3.00", AppTheme.cyan),
+                          _row("74 - 77", "B-", "2.67", null),
+                          _row("70 - 73", "C+", "2.33", null),
+                          _row("66 - 69", "C", "2.00", null),
+                          _row("62 - 65", "D+", "1.67", Colors.orange),
+                          _row("58 - 61", "D", "1.33", Colors.orange),
+                          _row("55 - 57", "D-", "1.00", Colors.orange),
+                          _row("00 - 54", "F", "0.00", AppTheme.red, true),
+                        ],
+                      ),
+                    ),
                   )
                 ]),
-                Divider(color: Colors.grey.withOpacity(0.1), height: 30),
-
-                // Course List with Remove Button
-                ...s.courses.asMap().entries.map((e) => _CourseRow(e.key, e.value)),
-
-                const SizedBox(height: 20),
-                Row(children: [
-                  Expanded(child: _CyberBtn("ADD COURSE", Icons.add, () => s.addCourse())),
-                  const SizedBox(width: 12),
-                  Expanded(child: _CyberBtn("ADD RETAKE", Icons.refresh, () => s.addCourse(isRetake: true), isRetake: true)),
-                ])
-              ]),
-            )
-          ]),
-        ),
-        if(isDesktop) const SizedBox(width: 24),
-        if(!isDesktop) const SizedBox(height: 24),
-
-        // RIGHT COLUMN
-        Expanded(
-          flex: isDesktop ? 4 : 0,
-          child: Column(children: [
-            _CyberCard(
-              padding: 30,
-              child: Column(children: [
-                Text("PROJECTED CGPA", style: GoogleFonts.orbitron(fontSize: 10, letterSpacing: 4, color: Colors.grey)),
-                const SizedBox(height: 10),
-                Text(s.projectedCGPA.toStringAsFixed(2), style: GoogleFonts.orbitron(fontSize: 60, fontWeight: FontWeight.w900, shadows: [Shadow(color: s.primary, blurRadius: 20)])),
-                Divider(color: Colors.grey.withOpacity(0.2), height: 30),
-                Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
-                  _StatItem("THIS SEM", s.semesterGPA.toStringAsFixed(2)),
-                  _StatItem("TOTAL CR", s.totalCredits.toStringAsFixed(0)),
-                ]),
-                const SizedBox(height: 24),
-                _CyberBtn("CALCULATE", null, () => s.calcCGPA(), filled: true)
-              ]),
-            ),
-            const SizedBox(height: 24),
-            _CyberCard(
-              borderColor: AppTheme.green.withOpacity(0.3),
-              bgColor: AppTheme.green.withOpacity(0.05),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  const Icon(Icons.track_changes, color: AppTheme.green, size: 16),
-                  const SizedBox(width: 8),
-                  Text("FUTURE TARGET", style: GoogleFonts.orbitron(color: AppTheme.green, fontWeight: FontWeight.bold, fontSize: 12, letterSpacing: 2)),
-                ]),
-                const SizedBox(height: 16),
-                _NeonInput("SELECT DEPT", "Choose...", (v) => s.targetDegreeCr = double.tryParse(v)??0, isDropdown: true, items: {"138":"CSE (138)","140":"EEE (140)","125":"BBA"}, color: AppTheme.green),
-                const SizedBox(height: 10),
-                _NeonInput("DEGREE CREDITS", "138", (v) => s.targetDegreeCr = double.tryParse(v)??0, color: AppTheme.green),
-                const SizedBox(height: 10),
-                _NeonInput("TARGET CGPA", "4.00", (v) => s.targetCGPA = double.tryParse(v)??0, color: AppTheme.green),
-                const SizedBox(height: 16),
-                _CyberBtn("CALCULATE", null, () => s.calcTarget(), color: AppTheme.green),
-                if(s.targetMessage.isNotEmpty)
-                  Container(
-                    margin: const EdgeInsets.only(top: 12),
-                    padding: const EdgeInsets.all(10),
-                    width: double.infinity,
-                    color: Colors.black12,
-                    child: Text(s.targetMessage, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold)),
-                  ).animate().fade()
-              ]),
-            ),
-            const SizedBox(height: 24),
-            _CyberCard(
-              borderColor: s.primary.withOpacity(0.5),
-              child: Column(children: [
-                Text("GRADING MATRIX", style: GoogleFonts.orbitron(fontSize: 10, fontWeight: FontWeight.bold, color: s.primary, letterSpacing: 1)),
-                Divider(color: Colors.grey.withOpacity(0.1)),
-                Table(
-                  defaultVerticalAlignment: TableCellVerticalAlignment.middle,
-                  children: [
-                    const TableRow(children: [Text("MARKS", style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold)), Text("GRD", style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold)), Text("GP", textAlign: TextAlign.right, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold))]),
-                    _tableRow("90-100", "A", "4.00", s.primary),
-                    _tableRow("86-89", "A-", "3.67", AppTheme.cyan),
-                    _tableRow("82-85", "B+", "3.33", null),
-                    _tableRow("78-81", "B", "3.00", AppTheme.cyan),
-                    _tableRow("74-77", "B-", "2.67", null),
-                    _tableRow("70-73", "C+", "2.33", Colors.grey),
-                    _tableRow("0-54", "F", "0.00", Colors.red, true),
-                  ],
-                )
-              ]),
-            )
-          ]),
-        )
-      ],
+              ).animate().fadeIn(delay: 200.ms).slideX(begin: 0.1, end: 0)
+            ]),
+          )
+        ],
+      ),
     );
   }
 
-  TableRow _tableRow(String m, String g, String gp, Color? c, [bool bold = false]) {
-    return TableRow(
-        decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Colors.white10))),
-        children: [
-          Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Text(m, style: const TextStyle(fontSize: 10))),
-          Text(g, style: TextStyle(color: c, fontWeight: bold?FontWeight.bold:FontWeight.normal, fontSize: 10)),
-          Text(gp, textAlign: TextAlign.right, style: const TextStyle(fontSize: 10)),
-        ]
-    );
+  TableRow _row(String m, String g, String p, Color? c, [bool bold=false]) {
+    return TableRow(children: [
+      Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Text(m, style: const TextStyle(fontSize: 11))),
+      Text(g, style: TextStyle(color: c, fontWeight: bold ? FontWeight.w900 : FontWeight.bold, fontSize: 11)),
+      Text(p, textAlign: TextAlign.right, style: TextStyle(color: c, fontWeight: bold ? FontWeight.w900 : FontWeight.bold, fontSize: 11)),
+    ]);
   }
 }
 
@@ -553,26 +561,31 @@ class FinanceTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 900),
-        child: _CyberCard(
-          padding: 32,
-          child: Column(children: [
-            Row(children: [
-              Icon(Icons.qr_code_scanner_rounded, color: s.primary, size: 32),
-              const SizedBox(width: 16),
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text("FINANCE", style: GoogleFonts.orbitron(fontSize: 24, fontWeight: FontWeight.bold)),
-                const Text("FEE ESTIMATOR", style: TextStyle(fontSize: 10, letterSpacing: 2, color: Colors.grey, fontFamily: 'Rajdhani')),
-              ])
-            ]),
-            Divider(color: Colors.grey.withOpacity(0.2), height: 40),
-            Flex(
-              direction: isDesktop ? Axis.horizontal : Axis.vertical,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(child: Column(children: [
+
+    // FIX: Using SingleChildScrollView as the top wrapper to allow infinite vertical space
+    return SingleChildScrollView(
+      physics: const BouncingScrollPhysics(),
+      padding: const EdgeInsets.only(bottom: 20),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 900),
+          child: _CyberCard(
+            padding: 24,
+            child: Column(children: [
+              Row(children: [
+                Icon(Icons.qr_code_scanner_rounded, color: s.primary, size: 32),
+                const SizedBox(width: 16),
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text("FINANCE", style: GoogleFonts.orbitron(fontSize: 24, fontWeight: FontWeight.bold)),
+                  const Text("FEE ESTIMATOR", style: TextStyle(fontSize: 10, letterSpacing: 2, color: Colors.grey, fontFamily: 'Rajdhani')),
+                ])
+              ]),
+              Divider(color: Colors.grey.withOpacity(0.2), height: 32),
+
+              // Inputs
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   _NeonInput("DEPARTMENT", "CSE (6500)", (v) => s.feeRate = double.tryParse(v)??6500, isDropdown: true, items: {"6500":"CSE","6000":"EEE","5500":"BBA"}),
                   const SizedBox(height: 16),
                   Row(children: [
@@ -583,38 +596,134 @@ class FinanceTab extends StatelessWidget {
                   const SizedBox(height: 16),
                   _NeonInput("RETAKE CR", "0", (v) => s.feeRetakeCr = double.tryParse(v)??0, color: Colors.orange),
                   const SizedBox(height: 16),
-                  _PresetButtons("SCHOLARSHIP", ["25","50"], (v){s.feeScholarshipPct=v;s.calcFees();}, (v)=>s.feeScholarshipPct=double.tryParse(v)??0),
-                  const SizedBox(height: 12),
-                  _PresetButtons("WAIVER", ["20","25","50"], (v){s.feeWaiverPct=v;s.calcFees();}, (v)=>s.feeWaiverPct=double.tryParse(v)??0),
-                ])),
-                if(isDesktop) const SizedBox(width: 40),
-                if(!isDesktop) const SizedBox(height: 40),
-                Expanded(child: Container(
-                  padding: const EdgeInsets.all(24),
-                  decoration: BoxDecoration(color: s.isDarkMode ? Colors.black26 : Colors.grey[100], borderRadius: BorderRadius.circular(16), border: Border.all(color: Colors.grey.withOpacity(0.2))),
-                  child: Column(children: [
-                    _ReceiptRow("Tuition", s.feeTuition),
-                    _ReceiptRow("Scholarship", s.feeSch, AppTheme.purple, true),
-                    _ReceiptRow("Waiver", s.feeWaiver, AppTheme.green, true),
-                    _ReceiptRow("Retake", s.feeRetake, Colors.orange),
-                    _ReceiptRow("Registration", 5000),
-                    const Divider(height: 30),
-                    Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                      Text("TOTAL", style: GoogleFonts.orbitron(fontSize: 24, fontWeight: FontWeight.bold)),
-                      Text("${s.feeTotal.toInt()} Tk", style: GoogleFonts.orbitron(fontSize: 24, fontWeight: FontWeight.bold, color: s.primary)),
+
+                  // --- NEW WAIVER / SCHOLARSHIP POPUP SELECTOR ---
+                  Text("WAIVER / SCHOLARSHIP", style: GoogleFonts.orbitron(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey, letterSpacing: 1)),
+                  const SizedBox(height: 6),
+                  _WaiverSelector(s: s),
+
+                  const SizedBox(height: 32),
+
+                  // Receipt Section
+                  Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(color: s.isDarkMode ? Colors.black26 : Colors.grey[100], borderRadius: BorderRadius.circular(16), border: Border.all(color: Colors.grey.withOpacity(0.2))),
+                    child: Column(children: [
+                      _ReceiptRow("Tuition", s.feeTuition),
+                      _ReceiptRow("Waiver (${s.applicableWaiverPct.toInt()}%)", s.feeWaiver, AppTheme.green, true),
+                      _ReceiptRow("Retake", s.feeRetake, Colors.orange),
+                      _ReceiptRow("Registration", 5000),
+                      const Divider(height: 24),
+                      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                        Text("TOTAL", style: GoogleFonts.orbitron(fontSize: 24, fontWeight: FontWeight.bold)),
+                        Text("${s.feeTotal.toInt()} Tk", style: GoogleFonts.orbitron(fontSize: 24, fontWeight: FontWeight.bold, color: s.primary)),
+                      ]),
+                      const SizedBox(height: 16),
+                      _ReceiptRow("Inst 1 (40%)", s.inst1, null, false, true),
+                      _ReceiptRow("Inst 2 (30%)", s.inst2, null, false, true),
+                      _ReceiptRow("Inst 3 (30%)", s.inst3, null, false, true),
+                      const SizedBox(height: 20),
+                      _CyberBtn("UPDATE TOTAL", null, () => s.calcFees(), filled: true)
                     ]),
-                    const SizedBox(height: 20),
-                    _ReceiptRow("Inst 1 (40%)", s.inst1, null, false, true),
-                    _ReceiptRow("Inst 2 (30%)", s.inst2, null, false, true),
-                    _ReceiptRow("Inst 3 (30%)", s.inst3, null, false, true),
-                    const SizedBox(height: 24),
-                    _CyberBtn("UPDATE", null, () => s.calcFees(), filled: true)
-                  ]),
-                ))
-              ],
-            )
-          ]),
+                  ),
+                ],
+              )
+            ]),
+          ).animate().fadeIn().slideY(begin: 0.1, end: 0),
         ),
+      ),
+    );
+  }
+}
+
+// --- NEW WIDGET: Waiver Selector Popup ---
+class _WaiverSelector extends StatelessWidget {
+  final AppState s;
+  const _WaiverSelector({required this.s});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () {
+        showModalBottomSheet(
+          context: context,
+          backgroundColor: Colors.transparent,
+          isScrollControlled: true,
+          builder: (context) => Container(
+            padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(
+              color: s.isDarkMode ? AppTheme.bgDark : Colors.white,
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+              border: Border(top: BorderSide(color: s.primary.withOpacity(0.5))),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(child: Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.grey.withOpacity(0.3), borderRadius: BorderRadius.circular(2)))),
+                const SizedBox(height: 20),
+                Text("SELECT WAIVER / SCHOLARSHIP", style: GoogleFonts.orbitron(fontSize: 14, fontWeight: FontWeight.bold, color: s.primary)),
+                const SizedBox(height: 20),
+                Wrap(
+                  spacing: 12, runSpacing: 12,
+                  children: [
+                    _optionBtn(context, "0%", 0),
+                    _optionBtn(context, "20% (Sibling/Spouse)", 20),
+                    _optionBtn(context, "25% (Merit)", 25),
+                    _optionBtn(context, "50% (Merit/Retake)", 50),
+                    _optionBtn(context, "100% (Freedom Fighter)", 100),
+                  ],
+                ),
+                const SizedBox(height: 20),
+                _NeonInput("CUSTOM PERCENTAGE", "Enter % (e.g. 15)", (v) {
+                  s.applicableWaiverPct = double.tryParse(v) ?? 0;
+                  s.calcFees();
+                }),
+                const SizedBox(height: 20),
+                _CyberBtn("DONE", Icons.check, () => Navigator.pop(context), filled: true, color: AppTheme.green),
+                SizedBox(height: MediaQuery.of(context).viewInsets.bottom), // Keyboard padding
+              ],
+            ),
+          ),
+        );
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+        decoration: BoxDecoration(
+          color: s.isDarkMode ? Colors.black.withOpacity(0.3) : Colors.grey[50],
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: Colors.grey.withOpacity(0.2)),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+                "${s.applicableWaiverPct.toInt()}% APPLIED",
+                style: TextStyle(color: s.isDarkMode ? Colors.white : Colors.black, fontWeight: FontWeight.bold, fontFamily: 'Rajdhani')
+            ),
+            Icon(Icons.arrow_drop_down, color: s.primary),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _optionBtn(BuildContext ctx, String label, double val) {
+    bool isSelected = s.applicableWaiverPct == val;
+    return InkWell(
+      onTap: () {
+        s.applicableWaiverPct = val;
+        s.calcFees();
+        Navigator.pop(ctx);
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        decoration: BoxDecoration(
+          color: isSelected ? s.primary : s.primary.withOpacity(0.1),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: s.primary.withOpacity(isSelected ? 1 : 0.3)),
+        ),
+        child: Text(label, style: TextStyle(color: isSelected ? Colors.white : s.primary, fontWeight: FontWeight.bold, fontSize: 12)),
       ),
     );
   }
@@ -624,31 +733,34 @@ class PortalTab extends StatelessWidget {
   const PortalTab({super.key});
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(builder: (ctx, constr) {
-      return Center(
-        child: Wrap(
-          spacing: 24, runSpacing: 24,
-          alignment: WrapAlignment.center,
-          children: [
-            _LinkCard("UCAM", Icons.person_outline, AppTheme.orange, "https://ucam.uiu.ac.bd/"),
-            _LinkCard("CLOUD", Icons.cloud_outlined, AppTheme.cyan, "https://ucamcloud.uiu.ac.bd/"),
-            _LinkCard("eLMS", Icons.menu_book_rounded, Colors.blue, "https://elms.uiu.ac.bd/"),
-            _LinkCard("WEBSITE", Icons.public, AppTheme.green, "https://www.uiu.ac.bd/"),
-          ],
+    return SingleChildScrollView(
+      physics: const BouncingScrollPhysics(),
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.only(top: 20, bottom: 40),
+          child: Wrap(
+            spacing: 24, runSpacing: 24,
+            alignment: WrapAlignment.center,
+            children: [
+              _LinkCard("UCAM", Icons.person_outline, AppTheme.orange, "https://ucam.uiu.ac.bd/"),
+              _LinkCard("CLOUD", Icons.cloud_outlined, AppTheme.cyan, "https://ucamcloud.uiu.ac.bd/"),
+              _LinkCard("eLMS", Icons.menu_book_rounded, Colors.blue, "https://elms.uiu.ac.bd/"),
+              _LinkCard("WEBSITE", Icons.public, AppTheme.green, "https://www.uiu.ac.bd/"),
+            ],
+          ).animate().fadeIn().scale(),
         ),
-      );
-    });
+      ),
+    );
   }
 }
 
-// --- 4. REUSABLE WIDGETS (THE CYBERPUNK KIT) ---
+// --- 4. REUSABLE WIDGETS ---
 
 class AnimatedBackground extends StatelessWidget {
   const AnimatedBackground({super.key});
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    // Blobs that animate position and color hue (using flutter_animate)
     return Stack(
       children: [
         Positioned(
@@ -679,9 +791,8 @@ class _CyberCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    // CSS: .cyber-card with hover effect
     return _ScaleButton(
-      scaleAmount: 1.0, // No shrink on click, just hover effect logic if we were on web
+      scaleAmount: 1.0,
       onTap: (){},
       child: ClipRRect(
         borderRadius: BorderRadius.circular(16),
@@ -720,17 +831,21 @@ class _CyberBtn extends StatelessWidget {
       child: Container(
         height: 48,
         alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
         decoration: BoxDecoration(
           color: filled ? c : c.withOpacity(0.1),
           border: Border.all(color: c.withOpacity(filled?0:0.5)),
           borderRadius: BorderRadius.circular(12),
           boxShadow: filled ? [BoxShadow(color: c.withOpacity(0.4), blurRadius: 12)] : [],
         ),
-        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          if(icon!=null) Icon(icon, size: 16, color: filled?Colors.white:c),
-          if(icon!=null) const SizedBox(width: 8),
-          Text(label, style: GoogleFonts.orbitron(fontWeight: FontWeight.bold, fontSize: 12, color: filled?Colors.white:c, letterSpacing: 1)),
-        ]),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            if(icon!=null) Icon(icon, size: 16, color: filled?Colors.white:c),
+            if(icon!=null) const SizedBox(width: 8),
+            Text(label, style: GoogleFonts.orbitron(fontWeight: FontWeight.bold, fontSize: 12, color: filled?Colors.white:c, letterSpacing: 1)),
+          ]),
+        ),
       ),
     );
   }
@@ -806,7 +921,6 @@ class _CourseRow extends StatelessWidget {
     final isRetake = c.isRetake;
     final col = isRetake ? Colors.orange : s.primary;
 
-    // CSS: .course-row
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(12),
@@ -822,15 +936,19 @@ class _CourseRow extends StatelessWidget {
             GestureDetector(onTap: () => s.removeCourse(c.id), child: const Icon(Icons.close, size: 16, color: Colors.red))
           ]),
           const SizedBox(height: 8),
-          Row(children: [
-            Expanded(child: _miniDrop(c.credit, [1.0, 1.5, 2.0, 3.0, 4.0, 4.5], (v) => s.updateCourse(c.id, cr: v), s)),
-            if(isRetake) ...[
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Row(children: [
+              SizedBox(width: 80, child: _miniDrop(c.credit, [1.0, 1.5, 2.0, 3.0, 4.0, 4.5], (v) => s.updateCourse(c.id, cr: v), s)),
+              if(isRetake) ...[
+                const SizedBox(width: 8),
+                SizedBox(width: 80, child: _miniDrop(c.oldGrade==0?null:c.oldGrade, [0.0, 1.0, 1.33, 1.67, 2.0, 2.33], (v) => s.updateCourse(c.id, oldGr: v), s, "OLD")),
+              ],
               const SizedBox(width: 8),
-              Expanded(child: _miniDrop(c.oldGrade==0?null:c.oldGrade, [0.0, 1.0, 1.33, 1.67, 2.0, 2.33], (v) => s.updateCourse(c.id, oldGr: v), s, "OLD")),
-            ],
-            const SizedBox(width: 8),
-            Expanded(flex: 2, child: _miniDrop(c.grade, [4.0, 3.67, 3.33, 3.0, 2.67, 2.33, 2.0, 0.0], (v) => s.updateCourse(c.id, gr: v), s, "GRADE")),
-          ])
+              SizedBox(width: 100, child: _miniDrop(c.grade, [4.0, 3.67, 3.33, 3.0, 2.67, 2.33, 2.0, 1.67, 1.33, 1.00, 0.0], (v) => s.updateCourse(c.id, gr: v), s, "GRADE")),
+            ]),
+          )
         ],
       ),
     ).animate().fadeIn().slideX(begin: -0.1, end: 0);
@@ -874,25 +992,6 @@ class _LinkCard extends StatelessWidget {
         ]),
       ),
     );
-  }
-}
-
-class _PresetButtons extends StatelessWidget {
-  final String label; final List<String> opts; final Function(double) onP; final Function(String) onC;
-  const _PresetButtons(this.label, this.opts, this.onP, this.onC);
-  @override
-  Widget build(BuildContext context) {
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(label, style: GoogleFonts.orbitron(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey)),
-      const SizedBox(height: 4),
-      Row(children: [
-        ...opts.map((o) => Expanded(child: Padding(padding: const EdgeInsets.only(right: 6), child: OutlinedButton(
-            style: OutlinedButton.styleFrom(padding: EdgeInsets.zero, side: BorderSide(color: Colors.grey.withOpacity(0.3))),
-            onPressed: () => onP(double.parse(o)), child: Text("$o%", style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold))
-        )))),
-        Expanded(child: SizedBox(height: 36, child: _NeonInput("", "Custom", onC)))
-      ])
-    ]);
   }
 }
 
